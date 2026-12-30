@@ -626,6 +626,33 @@ body {
 .pane-wide { max-width: 720px; }
 .section-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.14em; color: var(--text-2); }
 
+.rtc-apps { flex-shrink: 0; overflow-wrap: anywhere; }
+.rtc-apps .hint-card svg { flex-shrink: 0; }
+.rtc-apps .list-row { justify-content: space-between; flex-wrap: wrap; }
+.rtc-apps strong { color: var(--text-0); font-size: 13.5px; font-weight: 600; }
+.rtc-meta { min-width: 0; font-size: 12px; line-height: 1.75; color: var(--text-1); }
+.rtc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rtc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
+.rtc-fields label, .rtc-apps legend { font-size: 12px; color: var(--text-1); }
+.rtc-fields .field { margin-top: 6px; background: var(--bg-2); }
+.rtc-fields small { display: block; margin-top: 5px; font-size: 11.5px; color: var(--text-2); }
+.rtc-apps fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.rtc-apps legend { padding: 0; }
+.rtc-actions label { display: flex; align-items: center; gap: 6px; min-height: 40px; padding-right: 8px; cursor: pointer; }
+.rtc-actions input { width: 16px; height: 16px; margin: 0; accent-color: var(--ember); }
+.rtc-apps form > .rtc-actions { justify-content: flex-end; }
+.rtc-apps [role=alert] { color: var(--red-text); font-size: 12.5px; }
+.rtc-apps code {
+  display: block; padding: 12px; margin: 14px 0; border-radius: 8px; background: var(--bg-2);
+  line-height: 1.6; user-select: all; white-space: pre-wrap;
+}
+.rtc-apps [role=status] { font-size: 12px; color: var(--text-1); }
+.rtc-content[aria-busy] { opacity: 0.6; }
+@media (hover: none) {
+  .rtc-apps .btn, .rtc-actions label { min-height: 44px; }
+  .rtc-fields input { font-size: 16px; }
+}
+
 .picker { position: relative; }
 .picker-field {
   height: 44px; padding: 0 14px; border-radius: 10px; background: var(--bg-1);
@@ -782,6 +809,7 @@ body {
 .dialog { border: 0; padding: 0; background: transparent; color: inherit; max-width: none; }
 .dialog::backdrop { background: var(--scrim); }
 .dialog-box {
+  overflow-wrap: anywhere;
   width: min(420px, 92vw); padding: 20px 22px; border-radius: 12px;
   background: var(--bg-1); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
 }

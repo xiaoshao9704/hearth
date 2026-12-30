@@ -1,6 +1,7 @@
 package lite
 
 import (
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
+
+	"hearth/server/internal/rtc/rtctest"
 )
 
 // 两个 m= 段的样例：第二段无候选（BUNDLE 下 pion 就是这样，见 TestBundleCandidatesOnlyInFirstSection）。
@@ -101,7 +104,7 @@ func TestBundleCandidatesOnlyInFirstSection(t *testing.T) {
 	if err := m.RegisterDefaultCodecs(); err != nil {
 		t.Fatalf("RegisterDefaultCodecs: %v", err)
 	}
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(m))
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(rtctest.Settings()))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatalf("NewPeerConnection: %v", err)
@@ -146,15 +149,15 @@ func TestBundleCandidatesOnlyInFirstSection(t *testing.T) {
 }
 
 // 回归：追加的 srflx 行必须不影响对端建连——pion 客户端拿到带追加候选的 answer 后，
-// 那条候选不通（TEST-NET 地址）也要正常回落到 host 候选完成 ICE。
+// 追加候选指向无响应的回环端口时也要正常回落到 host 候选完成 ICE。
 // SDP 出口插纯文本是绕开「pion 改写规则改不了端口」的手段，代价不能是把 SDP 弄坏。
 func TestAppendedCandidateDoesNotBreakPeer(t *testing.T) {
-	server, err := webrtc.NewAPI().NewPeerConnection(webrtc.Configuration{})
+	server, err := webrtc.NewAPI(webrtc.WithSettingEngine(rtctest.Settings())).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatalf("服务端 PC: %v", err)
 	}
 	defer server.Close()
-	client, err := webrtc.NewAPI().NewPeerConnection(webrtc.Configuration{})
+	client, err := webrtc.NewAPI(webrtc.WithSettingEngine(rtctest.Settings())).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatalf("客户端 PC: %v", err)
 	}
@@ -191,8 +194,13 @@ func TestAppendedCandidateDoesNotBreakPeer(t *testing.T) {
 	}
 	<-serverGather
 
-	sdp := AppendMappedCandidate(server.LocalDescription().SDP,
-		netip.MustParseAddrPort("203.0.113.5:33445"), netip.MustParseAddrPort("127.0.0.1:1"))
+	sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	unreachable := sink.LocalAddr().(*net.UDPAddr).AddrPort()
+	sdp := AppendMappedCandidate(server.LocalDescription().SDP, unreachable, netip.AddrPortFrom(unreachable.Addr(), 1))
 	if !strings.Contains(sdp, "typ srflx") {
 		t.Fatalf("应已追加候选:\n%s", sdp)
 	}

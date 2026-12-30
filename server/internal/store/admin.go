@@ -473,6 +473,7 @@ var userCascadeDeletes = []string{
 	"DELETE FROM sessions WHERE user_id = ?",
 	"DELETE FROM devices WHERE user_id = ?",
 	"DELETE FROM passkeys WHERE user_id = ?",
+	"DELETE FROM rtc_apps WHERE user_id = ?",
 	"DELETE FROM ingest_endpoints WHERE token_id IN (SELECT id FROM ingest_tokens WHERE user_id = ?)",
 	"DELETE FROM ingest_tokens WHERE user_id = ?",
 	"DELETE FROM channel_members WHERE user_id = ?",

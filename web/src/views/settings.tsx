@@ -41,7 +41,7 @@ export function closeSettings() {
 
 function SettingsOverlay(p: { pane: Pane; ctx: SettingsContext }) {
   const onKeydown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') closeSettings();
+    if (ev.key === 'Escape' && !document.querySelector('dialog[open]')) closeSettings();
   };
   document.addEventListener('keydown', onKeydown);
   onCleanup(() => document.removeEventListener('keydown', onKeydown));
@@ -54,10 +54,15 @@ function SettingsOverlay(p: { pane: Pane; ctx: SettingsContext }) {
     return r === 'owner' || r === 'moderator' ? p.ctx.channel : null;
   });
   const isAdmin = getUser()?.is_admin === true;
-  // 「邀请」pane 只对 power 及以上出现，「推流」对访客不出现（服务端也拒发令牌）；
+  // 「邀请」pane 只对 power 及以上出现，「推流」与「应用凭据」对访客不出现；
   // 直接以它们打开但权限不够时回落个人首页
-  const paneAllowed = (id: PersonalPane) =>
-    (id !== 'invites' || canInvite(getUser())) && (id !== 'stream' || !isGuest(getUser()));
+  const paneAllowed = (id: PersonalPane) => {
+    const user = getUser();
+    if (id === 'invites') return canInvite(user);
+    if (id === 'apps') return !!user && !isGuest(user);
+    if (id === 'stream') return !isGuest(user);
+    return true;
+  };
   const panes = () => PERSONAL_PANES.filter((x) => paneAllowed(x.id));
   createEffect(() => {
     // 直接以频道分区打开、查出来却没有管理角色：回落个人首页
@@ -124,7 +129,7 @@ function SettingsOverlay(p: { pane: Pane; ctx: SettingsContext }) {
             <span class="tag tag-sage">改动立即保存，码率范围关掉设置后生效</span>
           </Show>
           <div class="spacer"></div>
-          <button class="hit btn btn-icon" onClick={closeSettings}>
+          <button class="hit btn btn-icon" aria-label="关闭设置" onClick={closeSettings}>
             {el(icon('close', 16, 'var(--text-1)', 1.8))}
           </button>
         </header>

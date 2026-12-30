@@ -17,6 +17,7 @@ import (
 
 	"hearth/server/internal/lktoken"
 	"hearth/server/internal/rtc"
+	"hearth/server/internal/rtc/rtctest"
 )
 
 const (
@@ -28,6 +29,8 @@ const (
 // 端到端：进程内起一个回环 LiveKit，一个客户端发音轨、另一个订阅并读到 RTP，
 // Stop 后 HTTP 与 UDP 端口都能重新 bind。
 func TestEmbeddedRoundTrip(t *testing.T) {
+	rtctest.Loopback(t)
+	rtctest.Relay(t)
 	httpPort := freePort(t, "tcp")
 	udpPort := freePort(t, "udp")
 
@@ -197,7 +200,8 @@ func connect(t *testing.T, url string, uid int64, tag string, cb *lksdk.RoomCall
 	if err != nil {
 		t.Fatalf("签发令牌: %v", err)
 	}
-	room, err := lksdk.ConnectToRoomWithToken(url, token, cb)
+	room, err := lksdk.ConnectToRoomWithToken(url, token, cb,
+		lksdk.WithICETransportPolicy(webrtc.ICETransportPolicyRelay), lksdk.WithDisableRegionDiscovery())
 	if err != nil {
 		t.Fatalf("连接 %s: %v", tag, err)
 	}

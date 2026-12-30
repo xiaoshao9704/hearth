@@ -107,7 +107,7 @@ function checkVersionHeader(res: Response): void {
   toast('服务已更新，点击此提示刷新页面以使用新版本', '', 20000, () => location.reload());
 }
 
-async function req<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+async function req<T>(path: string, options: { method?: string; body?: unknown; cache?: RequestCache } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -120,6 +120,7 @@ async function req<T>(path: string, options: { method?: string; body?: unknown }
   try {
     res = await fetch(`${SERVER_URL}${path}`, {
       method: options.method ?? 'GET',
+      cache: options.cache,
       headers,
       body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
       signal: AbortSignal.timeout(REQ_TIMEOUT_MS),

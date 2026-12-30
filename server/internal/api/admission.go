@@ -8,7 +8,9 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"hearth/server/internal/perm"
 	"hearth/server/internal/rtc"
 	"hearth/server/internal/store"
 )
@@ -66,6 +68,23 @@ func (a *API) admitGuestScope(ctx context.Context, c *store.Channel, u *store.Us
 		return false, "访客只能进入邀请链接指定的频道", nil
 	}
 	return true, "", nil
+}
+
+// 应用房间不挂频道。控制面与信令换票都要读当前账号及摘要，轮换、撤销和停用立即阻止新入会。
+func (a *API) admitRTCApp(ctx context.Context, digest string) (*store.RTCApp, error) {
+	app, err := a.st.RTCAppByDigest(ctx, digest)
+	if err != nil {
+		return nil, err
+	}
+	u, err := a.st.UserByID(ctx, app.UserID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if app.ExpiresAt <= now.UnixMilli() || u.Disabled || !perm.SysAtLeast(u, store.RoleUser) || u.ExpiresAt != nil && !now.Before(*u.ExpiresAt) {
+		return nil, store.ErrNotFound
+	}
+	return app, nil
 }
 
 // ---- 推流入场判定（/w POST）----

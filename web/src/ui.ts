@@ -209,10 +209,12 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
   const prev = document.activeElement as HTMLElement | null;
   const dlg = document.createElement('dialog');
   dlg.className = 'dialog';
+  dlg.setAttribute('aria-label', opts.title);
+  if (opts.body) dlg.setAttribute('aria-describedby', 'confirm-body');
   const needInput = !!opts.confirmInput;
   dlg.innerHTML = `<div class="dialog-box">
   <div class="dialog-title"></div>
-  ${opts.body ? '<div class="dialog-body"></div>' : ''}
+  ${opts.body ? '<div class="dialog-body" id="confirm-body"></div>' : ''}
   ${needInput ? '<div class="field" style="margin:4px 0 14px"><input data-act="confirm-input" autocomplete="off" /></div>' : ''}
   <div class="dialog-actions">
     <button type="button" class="btn" data-act="cancel"></button>

@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/livekit/livekit-server/pkg/config"
 	"github.com/pion/webrtc/v4"
 
 	"hearth/server/internal/lktoken"
 	"hearth/server/internal/rtc"
+	"hearth/server/internal/rtc/rtctest"
 )
 
 // whipLatencyBudget 是「多网卡环境下 WHIP POST 应该多快拿到 201」的验收线，见
@@ -33,9 +35,7 @@ func newWhipTestClient(t *testing.T) *webrtc.PeerConnection {
 	}, webrtc.RTPCodecTypeAudio); err != nil {
 		t.Fatalf("注册 opus: %v", err)
 	}
-	se := webrtc.SettingEngine{}
-	se.SetIncludeLoopbackCandidate(true)
-	se.SetInterfaceFilter(func(name string) bool { return name == "lo0" || name == "lo" })
+	se := rtctest.Settings()
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(se))
 
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
@@ -132,6 +132,7 @@ func sdpCandidateLines(sdp string) []string {
 // GetAnswer 等 gathering 完成时卡在不可达的 STUN 超时上」稳定卡 13s（见 buildYAML
 // 上方注释），本地环境应在 whipLatencyBudget 内拿到 201。
 func TestWhipLatency(t *testing.T) {
+	rtctest.Loopback(t)
 	httpPort := freePort(t, "tcp")
 	udpPort := freePort(t, "udp")
 
@@ -160,8 +161,12 @@ func TestWhipLatency(t *testing.T) {
 // TestWhipExternalIPPerTransport 验证补丁二「每建一个 PeerConnection 取一次当前外部
 // IPv4」的语义：ExternalIPs 回调在两次 WHIP POST 之间切换返回值，第一个 PC 的候选
 // 必须固定在建连时取到的地址上，不因回调后续改变而被动改写；同时两次 answer 都要保留
-// 本机 LAN host 候选（includeInternal=true 没有把 host 候选砍掉）。
+// 本机 host 候选（includeInternal=true 没有把 host 候选砍掉）。
 func TestWhipExternalIPPerTransport(t *testing.T) {
+	// 地址改写需要真实双栈候选（Pion 排除 IPv6 回环）。客户端只宣告和接受回环地址。
+	old := config.DefaultConfig.RTC.EnableLoopbackCandidate
+	config.DefaultConfig.RTC.EnableLoopbackCandidate = true
+	t.Cleanup(func() { config.DefaultConfig.RTC.EnableLoopbackCandidate = old })
 	httpPort := freePort(t, "tcp")
 	udpPort := freePort(t, "udp")
 
@@ -190,7 +195,7 @@ func TestWhipExternalIPPerTransport(t *testing.T) {
 	assertCandidatesContainIP(t, body1, ip1)
 	assertCandidatesContainIP(t, body1, ip6)
 	assertCandidatesExcludeIP(t, body1, ip2)
-	assertHasLANHostCandidate(t, body1, ip1)
+	assertHasLocalHostCandidate(t, body1, ip1)
 	waitICEConnected(t, pc1, 10*time.Second)
 
 	current.Store(ip2)
@@ -201,7 +206,7 @@ func TestWhipExternalIPPerTransport(t *testing.T) {
 	assertCandidatesContainIP(t, body2, ip2)
 	assertCandidatesContainIP(t, body2, ip6)
 	assertCandidatesExcludeIP(t, body2, ip1)
-	assertHasLANHostCandidate(t, body2, ip2)
+	assertHasLocalHostCandidate(t, body2, ip2)
 
 	// 第一个 PC 在第二次 POST（回调返回值已切换）之后仍应保持 connected：补丁二的
 	// 映射地址是建连时烙进那个 transport 自己的 SettingEngine 副本，不受后续调用影响。
@@ -229,9 +234,9 @@ func assertCandidatesExcludeIP(t *testing.T, sdp, ip string) {
 	}
 }
 
-// assertHasLANHostCandidate 确认候选里除了 externalIP 那条改写候选外，还留着一条
+// assertHasLocalHostCandidate 确认候选里除了 externalIP 那条改写候选外，还留着一条
 // 真实本机地址的 host 候选（没被映射规则整体替换掉）。
-func assertHasLANHostCandidate(t *testing.T, sdp, externalIP string) {
+func assertHasLocalHostCandidate(t *testing.T, sdp, externalIP string) {
 	t.Helper()
 	for _, line := range sdpCandidateLines(sdp) {
 		if !strings.Contains(line, " typ host") {

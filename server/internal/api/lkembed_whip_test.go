@@ -24,6 +24,7 @@ import (
 
 	"hearth/server/internal/lktoken"
 	"hearth/server/internal/rtc"
+	"hearth/server/internal/rtc/rtctest"
 )
 
 // stageAPI 造一个选中 lkembed 舞台线的 API，并把 lkembed 真的拉起来。
@@ -31,13 +32,17 @@ import (
 func stageAPI(t *testing.T) (*API, string, int) {
 	t.Helper()
 	maskProviderEnv(t)
+	rtctest.Loopback(t)
+	t.Setenv("CLIENT_STUN_SERVERS", "")
 	a := testAPI(t)
 	ctx := context.Background()
 	httpPort, udpPort := freeTestPort(t, "tcp"), freeTestPort(t, "udp")
 	for k, v := range map[string]string{
-		"cfg_lkembed_port":     strconv.Itoa(httpPort),
-		"cfg_lkembed_udp_port": strconv.Itoa(udpPort),
-		"cfg_stage_provider":   AliasLkembed,
+		"cfg_lkembed_port":        strconv.Itoa(httpPort),
+		"cfg_lkembed_udp_port":    strconv.Itoa(udpPort),
+		"cfg_lkembed_tcp_port":    "0",
+		"cfg_client_stun_servers": "none",
+		"cfg_stage_provider":      AliasLkembed,
 	} {
 		if err := a.st.SetSetting(ctx, k, v); err != nil {
 			t.Fatalf("写配置 %s 失败: %v", k, err)
@@ -94,8 +99,7 @@ func whipPush(t *testing.T, base, path string) *whipTestClient {
 	}, webrtc.RTPCodecTypeVideo); err != nil {
 		t.Fatalf("注册 h264: %v", err)
 	}
-	se := webrtc.SettingEngine{}
-	se.SetIncludeLoopbackCandidate(true)
+	se := rtctest.Settings()
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
@@ -204,7 +208,8 @@ func subscribeStage(t *testing.T, a *API, lkPort int, channel string) *whipSubsc
 	if err != nil {
 		t.Fatalf("签订阅令牌: %v", err)
 	}
-	room, err := lksdk.ConnectToRoomWithToken(fmt.Sprintf("ws://127.0.0.1:%d", lkPort), tok, cb)
+	room, err := lksdk.ConnectToRoomWithToken(fmt.Sprintf("ws://127.0.0.1:%d", lkPort), tok, cb,
+		lksdk.WithICETransportPolicy(webrtc.ICETransportPolicyRelay), lksdk.WithDisableRegionDiscovery())
 	if err != nil {
 		t.Fatalf("订阅端连接失败: %v", err)
 	}
@@ -251,6 +256,7 @@ var whipLocRe = regexp.MustCompile(`^/providers/lkembed/w/sessions/[0-9a-f]{32}$
 // 端到端：推流 201 + Location 改写、订阅端收到轨且元数据 kind=ingest、
 // 同令牌换频道重推顶掉旧房间的参与者、DELETE 后参与者立刻消失。
 func TestLkembedWhipEndToEnd(t *testing.T) {
+	rtctest.Relay(t)
 	a, base, lkPort := stageAPI(t)
 	ctx := context.Background()
 	u, it := seedIngestUser(t, a, "alice", "chan1")

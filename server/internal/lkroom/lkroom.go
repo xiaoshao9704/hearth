@@ -5,12 +5,14 @@ package lkroom
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/livekit/protocol/auth"
 	"github.com/livekit/protocol/livekit"
+	"github.com/twitchtv/twirp"
 
 	"hearth/server/internal/rtc"
 )
@@ -24,6 +26,7 @@ type Client struct {
 // roomCtxKey 房间名经 context 传到 RoundTrip（LiveKit 要求 RoomAdmin grant 的 Room
 // 与请求房间一致）。Client 是全 handler 共享的单例，不能用字段携带——并发请求会互踩。
 type roomCtxKey struct{}
+type manageRoomKey struct{}
 
 func withRoom(ctx context.Context, room string) context.Context {
 	return context.WithValue(ctx, roomCtxKey{}, room)
@@ -39,18 +42,57 @@ func NewClient(apiURL, key, secret string) *Client {
 	return c
 }
 
-// RoundTrip 为 Twirp 请求注入 RoomAdmin+RoomList JWT（5 分钟时效，随用随签）。
+// RoundTrip 为 Twirp 请求签发短时 JWT。建房和关房单独使用 RoomCreate 授权。
 // LiveKit 校验管理员 grant 时要求 Room 与请求的房间一致，随请求体里的 room 签发。
 func (c *Client) RoundTrip(req *http.Request) (*http.Response, error) {
 	room, _ := req.Context().Value(roomCtxKey{}).(string)
 	at := auth.NewAccessToken(c.key, c.secret)
-	at.SetVideoGrant(&auth.VideoGrant{RoomAdmin: true, RoomList: true, Room: room}).SetValidFor(5 * time.Minute)
+	grant := &auth.VideoGrant{RoomAdmin: true, RoomList: true, Room: room}
+	if req.Context().Value(manageRoomKey{}) != nil {
+		grant = &auth.VideoGrant{RoomCreate: true}
+	}
+	at.SetVideoGrant(grant).SetValidFor(5 * time.Minute)
 	tok, err := at.ToJWT()
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (c *Client) OpenRoom(ctx context.Context, name string, limit, seconds int) (string, error) {
+	room, err := c.api.CreateRoom(context.WithValue(ctx, manageRoomKey{}, true), &livekit.CreateRoomRequest{
+		Name: name, MaxParticipants: uint32(limit), EmptyTimeout: uint32(seconds), DepartureTimeout: uint32(seconds),
+	})
+	if err != nil {
+		return "", err
+	}
+	if room.Sid == "" || room.Name != name || room.MaxParticipants != uint32(limit) {
+		return "", errors.New("内核未确认房间限制")
+	}
+	return room.Sid, nil
+}
+
+func (c *Client) RoomMatches(ctx context.Context, name, id string, limit int) (bool, error) {
+	resp, err := c.api.ListRooms(ctx, &livekit.ListRoomsRequest{Names: []string{name}})
+	if err != nil {
+		return false, err
+	}
+	for _, r := range resp.Rooms {
+		if r.Name == name && r.Sid == id && r.MaxParticipants == uint32(limit) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (c *Client) CloseRoom(ctx context.Context, name string) error {
+	_, err := c.api.DeleteRoom(context.WithValue(ctx, manageRoomKey{}, true), &livekit.DeleteRoomRequest{Room: name})
+	var e twirp.Error
+	if errors.As(err, &e) && e.Code() == twirp.NotFound {
+		return nil
+	}
+	return err
 }
 
 // RoomCounts 返回当前有人的房间与在房人数（房间名 -> 人数）。

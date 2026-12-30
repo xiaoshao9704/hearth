@@ -147,6 +147,9 @@ var desktopOrigins = []string{"tauri://localhost", "http://tauri.localhost", "ht
 // corsOrigin 本次请求要回的 Allow-Origin：桌面壳的本地 origin 原样回，其余按配置。
 func (a *API) corsOrigin(r *http.Request) string {
 	origin := r.Header.Get("Origin")
+	if appSignalPath.MatchString(r.URL.Path) && origin != "" && a.rtcSignalSecure(r) {
+		return origin
+	}
 	for _, d := range desktopOrigins {
 		if origin == d {
 			return origin

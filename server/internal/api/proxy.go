@@ -36,6 +36,8 @@ func (a *API) serveProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := "/" + chi.URLParam(r, "*")
 	switch {
+	case strings.HasPrefix(sub, "/app/rtc"):
+		a.serveRTCSignal(w, r, inst, sub)
 	case sub == "/w" || strings.HasPrefix(sub, "/w/"):
 		if inst.Ingest == nil {
 			writeErr(w, http.StatusNotFound, "该实例无推流能力")
@@ -66,7 +68,7 @@ func (a *API) serveProvider(w http.ResponseWriter, r *http.Request) {
 				stunCfg := a.dynVal(r.Context(), "client_stun_servers")
 				rewrite = func(b []byte) []byte { return sr.RewriteDownstream(b, stunCfg) }
 			}
-			a.bridgeSignal(w, r, up, "/providers/"+alias, rewrite)
+			a.bridgeSignal(w, r, up, "/providers/"+alias, rewrite, nil)
 			return
 		}
 		a.proxyTo(w, r, up, "/providers/"+alias)

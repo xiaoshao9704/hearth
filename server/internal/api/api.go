@@ -40,6 +40,10 @@ type API struct {
 	// 做完并挂到请求 ctx（ingestCtxKey），这里原样取回四元组；无判定结果按未知令牌处理。
 	whipResolver livekitrtc.ResolveFunc
 
+	// 同一账号的房间配额、创建、信令握手与撤销按账号串行。
+	rtcLocks   [64]sync.Mutex
+	rtcTickets rtcTicketCache
+
 	// 在房人数缓存（大厅频道列表用，避免每次列表都打内核）
 	countsMu sync.Mutex
 	counts   map[string]int
@@ -138,6 +142,14 @@ func (a *API) Router() *chi.Mux {
 	// 延迟标尺的时钟对齐（见 docs/plan-latency.md）：与 healthz 同档，匿名可达、无副作用
 	r.Get("/api/time", a.serverTime)
 
+	r.Route("/api/v1/rtc/rooms", func(r chi.Router) {
+		r.Use(rtcNoStore)
+		r.Post("/", a.rtcRequest(a.createRTCRoom))
+		r.Get("/{id}", a.rtcRequest(a.getRTCRoom))
+		r.Delete("/{id}", a.rtcRequest(a.deleteRTCRoom))
+		r.Post("/{id}/tokens", a.rtcRequest(a.issueRTCTicket))
+	})
+
 	// 需登录
 	r.Group(func(r chi.Router) {
 		r.Use(a.auth)
@@ -171,6 +183,14 @@ func (a *API) Router() *chi.Mux {
 		r.Delete("/api/account/devices/{deviceID}", a.deleteMyDevice)
 		r.Get("/api/account/sessions", a.listMySessions)
 		r.Delete("/api/account/sessions/{id}", a.deleteMySession)
+
+		r.Route("/api/account/rtc-apps", func(r chi.Router) {
+			r.Use(a.requireRole(store.RoleUser), rtcNoStore)
+			r.Get("/", a.listRTCApps)
+			r.Post("/", a.createRTCApp)
+			r.Post("/{id}/rotate", a.changeRTCApp)
+			r.Delete("/{id}", a.changeRTCApp)
+		})
 
 		// 通行密钥管理：访客不参与（账号会过期、又绑浏览器，挂长期凭证没有意义）
 		r.Route("/api/account/passkeys", func(r chi.Router) {

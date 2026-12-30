@@ -266,6 +266,8 @@ func runServer(ctx context.Context, cfg config.Config, st *store.Store) {
 	// 过期访客清理：启动清一次，之后每小时一次
 	go a.RunGuestPurge(ctx)
 
+	go a.RunRTCRoomCleanup(ctx)
+
 	// 宣告探测周期刷新：公网 IP 变化后新会话拿到新候选，不重启、不动在途会话
 	go func() {
 		t := time.NewTicker(lite.DefaultAnnounceTTL)

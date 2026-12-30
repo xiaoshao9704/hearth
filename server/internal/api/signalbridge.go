@@ -39,7 +39,7 @@ func isWebSocketUpgrade(r *http.Request) bool {
 }
 
 // bridgeSignal 客户端 ⇄ 上游的逐帧转发。rewrite 非 nil 时对上游→客户端的 binary 帧调用。
-func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, stripPrefix string, rewrite func([]byte) []byte) {
+func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, stripPrefix string, rewrite func([]byte) []byte, ready func() bool) {
 	if upstream == "" {
 		writeErr(w, http.StatusServiceUnavailable, "上游未配置")
 		return
@@ -57,7 +57,13 @@ func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, str
 
 	// 先连上游再 Accept 客户端：LiveKit 在升级前就校验令牌，失败是普通 HTTP 应答，
 	// 原样回给客户端（SDK 靠状态码区分"票过期"与"服务不可达"），与 ReverseProxy 一致。
-	up, resp, err := websocket.Dial(ctx, signalUpstreamURL(target, r, stripPrefix), &websocket.DialOptions{
+	dialCtx := ctx
+	if ready != nil {
+		var stop context.CancelFunc
+		dialCtx, stop = context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+	}
+	up, resp, err := websocket.Dial(dialCtx, signalUpstreamURL(target, r, stripPrefix), &websocket.DialOptions{
 		HTTPHeader:   signalDialHeader(r),
 		Subprotocols: requestSubprotocols(r),
 		Host:         target.Host,
@@ -73,6 +79,9 @@ func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, str
 	}
 	defer up.CloseNow()
 	up.SetReadLimit(signalReadLimit)
+	if ready != nil && !ready() {
+		return
+	}
 
 	var subs []string
 	if sp := up.Subprotocol(); sp != "" {
@@ -91,10 +100,10 @@ func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, str
 
 	// 每个方向一个 goroutine，各自只写自己那一端（nhooyr 不允许并发写）
 	done := make(chan struct{}, 2)
-	go func() { defer func() { done <- struct{}{} }(); pumpSignal(ctx, cli, up, nil) }()
+	go func() { defer func() { done <- struct{}{} }(); pumpSignal(ctx, cli, up, nil, ready != nil) }()
 	go func() {
 		defer func() { done <- struct{}{} }()
-		pumpSignal(ctx, up, cli, rewrite)
+		pumpSignal(ctx, up, cli, rewrite, ready != nil)
 	}()
 
 	// 任一方向结束时已把关闭码写给对端，另一方向随之读到关闭帧退出；
@@ -109,7 +118,7 @@ func (a *API) bridgeSignal(w http.ResponseWriter, r *http.Request, upstream, str
 // pumpSignal 单向转发；rewrite 非 nil 时对 binary 帧尝试改写。
 // 读到关闭帧就把关闭码与原因透传给对端；其它读错误按异常断开处理（不伪造正常关闭码）。
 // 写失败不额外处理：两个方向共用同一对连接，对端很快也会读失败。
-func pumpSignal(ctx context.Context, src, dst *websocket.Conn, rewrite func([]byte) []byte) {
+func pumpSignal(ctx context.Context, src, dst *websocket.Conn, rewrite func([]byte) []byte, binaryOnly bool) {
 	for {
 		typ, data, err := src.Read(ctx)
 		if err != nil {
@@ -121,9 +130,15 @@ func pumpSignal(ctx context.Context, src, dst *websocket.Conn, rewrite func([]by
 			}
 			return
 		}
+		if binaryOnly && typ != websocket.MessageBinary {
+			return
+		}
 		if rewrite != nil {
 			if typ == websocket.MessageBinary {
 				data = rewrite(data)
+				if data == nil {
+					continue
+				}
 			} else {
 				warnTextSignal.Do(func() {
 					log.Printf("信令为 text 帧（JSON 模式），ICE 服务器改写不生效，原样透传")

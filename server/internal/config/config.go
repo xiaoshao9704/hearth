@@ -10,17 +10,18 @@ import (
 )
 
 type Config struct {
-	Addr        string // HTTP 监听地址（合并模式下同时接明文与 TLS）
-	HTTPSAddr   string // 独立的 HTTPS 监听地址；空或与 Addr 相同 = 合并模式（同端口双协议）
-	DataDir     string // 数据目录：数据库、证书、日志等持久化边界
-	DBPath      string // sqlite 文件路径（DATABASE_URL 为空时使用）
-	DatabaseURL string // 数据库连接串：空/sqlite = sqlite，mysql:// 或 postgres:// 切换后端
-	CORSOrigin  string // 允许的跨域来源，* 表示全部
-	StaticDir   string // 可选：前端构建产物目录，空则不托管
-	RegOpen     bool   // 兼容旧变量 REGISTRATION_OPEN=true（等价 REG_POLICY=open）
-	RegPolicy   string // 注册策略默认值：closed / invite / open（可被后台设置覆盖）
-	PublicURL   string // 站点公开地址（拼邀请链接用）；空 = 按请求推导
-	SiteName    string // 站点名（/api/site 下发给前端展示）
+	Addr            string // HTTP 监听地址（合并模式下同时接明文与 TLS）
+	HTTPSAddr       string // 独立的 HTTPS 监听地址；空或与 Addr 相同 = 合并模式（同端口双协议）
+	DataDir         string // 数据目录：数据库、证书、日志等持久化边界
+	DBPath          string // sqlite 文件路径（DATABASE_URL 为空时使用）
+	DatabaseURL     string // 数据库连接串：空/sqlite = sqlite，mysql:// 或 postgres:// 切换后端
+	CORSOrigin      string // 允许的跨域来源，* 表示全部
+	RTCSignalOrigin string // 仅应用房间信令允许的额外 HTTPS 来源
+	StaticDir       string // 可选：前端构建产物目录，空则不托管
+	RegOpen         bool   // 兼容旧变量 REGISTRATION_OPEN=true（等价 REG_POLICY=open）
+	RegPolicy       string // 注册策略默认值：closed / invite / open（可被后台设置覆盖）
+	PublicURL       string // 站点公开地址（拼邀请链接用）；空 = 按请求推导
+	SiteName        string // 站点名（/api/site 下发给前端展示）
 }
 
 func Load() Config {
@@ -46,17 +47,18 @@ func Load() Config {
 		}
 	}
 	return Config{
-		Addr:        env("ADDR", ":8080"),
-		HTTPSAddr:   env("HTTPS_ADDR", ""),
-		DataDir:     dataDir,
-		DBPath:      dbPath,
-		DatabaseURL: env("DATABASE_URL", ""),
-		CORSOrigin:  env("CORS_ORIGIN", "*"),
-		StaticDir:   env("STATIC_DIR", ""),
-		RegOpen:     env("REGISTRATION_OPEN", "") == "true",
-		RegPolicy:   env("REG_POLICY", ""),
-		PublicURL:   env("PUBLIC_URL", ""),
-		SiteName:    env("SITE_NAME", "Hearth"),
+		Addr:            env("ADDR", ":8080"),
+		HTTPSAddr:       env("HTTPS_ADDR", ""),
+		DataDir:         dataDir,
+		DBPath:          dbPath,
+		DatabaseURL:     env("DATABASE_URL", ""),
+		CORSOrigin:      env("CORS_ORIGIN", "*"),
+		RTCSignalOrigin: env("RTC_SIGNAL_ORIGIN", ""),
+		StaticDir:       env("STATIC_DIR", ""),
+		RegOpen:         env("REGISTRATION_OPEN", "") == "true",
+		RegPolicy:       env("REG_POLICY", ""),
+		PublicURL:       env("PUBLIC_URL", ""),
+		SiteName:        env("SITE_NAME", "Hearth"),
 	}
 }
 

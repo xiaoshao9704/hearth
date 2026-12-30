@@ -218,6 +218,36 @@ export function updatePassword(current: string, next: string): Promise<void> {
   return req('/api/account/password', { method: 'POST', body: { current, new: next } });
 }
 
+export interface RtcApp {
+  id: string;
+  name: string;
+  namespace: string;
+  max_participants: number;
+  sources: string[];
+  expires_at: number;
+  created_at: number;
+}
+
+export type NewRtcApp = Pick<RtcApp, 'name' | 'namespace' | 'max_participants' | 'sources'> & { expires_in_days: number };
+
+const appsPath = '/api/account/rtc-apps';
+
+export function listRtcApps() {
+  return req<{ apps: RtcApp[] }>(appsPath, { cache: 'no-store' });
+}
+
+export function createRtcApp(body: NewRtcApp) {
+  return req<{ app: RtcApp; token: string }>(appsPath, { method: 'POST', body, cache: 'no-store' });
+}
+
+export function rotateRtcApp(id: string) {
+  return req<{ app: RtcApp; token: string }>(`${appsPath}/${encodeURIComponent(id)}/rotate`, { method: 'POST', cache: 'no-store' });
+}
+
+export function revokeRtcApp(id: string) {
+  return req<void>(`${appsPath}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export interface DeviceRecord {
   device_id: string;
   tag: string;

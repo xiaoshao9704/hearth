@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrNoParticipant 目标用户在指定房间内没有参与者（服务端静音等操作的前置条件不满足）。
@@ -108,6 +109,24 @@ type Provider interface {
 	MuteUserAudio(ctx context.Context, room string, userID int64, muted bool) error
 	// SignalProxyUpstream 同源信令代理的上游地址；空 = 该内核不需要信令代理。
 	SignalProxyUpstream(ctx context.Context) string
+}
+
+// ManagedRooms 是可选的独立房间能力。实例编号用于防止同名房间重建后沿用旧授权。
+type ManagedRooms interface {
+	Name() string
+	OpenRoom(ctx context.Context, name string, limit, seconds int) (string, error)
+	CloseRoom(ctx context.Context, name string) error
+	RoomMatches(ctx context.Context, name, id string, limit int) (bool, error)
+	RoomToken(ctx context.Context, room string, grant RoomGrant, ttl time.Duration) (string, error)
+	// RoomSignal 返回 nil 时丢弃该帧，内核凭证不得下发。
+	RoomSignal(data []byte, stun string) []byte
+}
+
+type RoomGrant struct {
+	Identity     string   `json:"identity"`
+	CanPublish   bool     `json:"can_publish"`
+	CanSubscribe bool     `json:"can_subscribe"`
+	Sources      []string `json:"sources"`
 }
 
 // SignalRewriter 可选能力：对上游下发的信令 binary 帧做内核特定改写
